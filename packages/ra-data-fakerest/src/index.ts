@@ -1,7 +1,12 @@
 import { Database } from 'fakerest';
-import { DataProvider } from 'ra-core';
+import { DataProvider, Identifier } from 'ra-core';
 
-function log(type, resource, params, response) {
+function log(
+    type: string,
+    resource: string,
+    params: unknown,
+    response: unknown
+) {
     // @ts-ignore
     if (console.group) {
         // Better logging in Chrome
@@ -60,14 +65,22 @@ function delayed<T>(response: T, delay?: Delay): T | Promise<T> {
  *   ],
  * })
  */
-export default (data, loggingEnabled = false, delay?: Delay): DataProvider => {
+export default (
+    data: any,
+    loggingEnabled = false,
+    delay?: Delay
+): DataProvider => {
     const database = new Database({ data });
     if (typeof window !== 'undefined') {
         // give way to update data in the console
         (window as any)._database = database;
     }
 
-    function getResponse(type, resource, params) {
+    function getResponse(
+        type: string,
+        resource: string,
+        params: Record<string, any>
+    ) {
         switch (type) {
             case 'getList': {
                 const { page, perPage } = params.pagination;
@@ -125,7 +138,7 @@ export default (data, loggingEnabled = false, delay?: Delay): DataProvider => {
                 );
             }
             case 'getMany': {
-                const data = params.ids.map(id =>
+                const data = params.ids.map((id: Identifier) =>
                     database.getOne(resource, id, {
                         ...params,
                         embed: getEmbedParam(
@@ -193,7 +206,7 @@ export default (data, loggingEnabled = false, delay?: Delay): DataProvider => {
                     delay
                 );
             case 'updateMany':
-                params.ids.forEach(id =>
+                params.ids.forEach((id: Identifier) =>
                     database.updateOne(resource, id, cleanupData(params.data))
                 );
                 return delayed({ data: params.ids }, delay);
@@ -213,7 +226,9 @@ export default (data, loggingEnabled = false, delay?: Delay): DataProvider => {
                     delay
                 );
             case 'deleteMany':
-                params.ids.forEach(id => database.removeOne(resource, id));
+                params.ids.forEach((id: Identifier) =>
+                    database.removeOne(resource, id)
+                );
                 return delayed({ data: params.ids }, delay);
             default:
                 return false;
@@ -226,7 +241,11 @@ export default (data, loggingEnabled = false, delay?: Delay): DataProvider => {
      * @param {Object} params The data request params, depending on the type
      * @returns {Promise} The response
      */
-    const handle = async (type, resource, params): Promise<any> => {
+    const handle = async (
+        type: string,
+        resource: string,
+        params: Record<string, any>
+    ): Promise<any> => {
         const collection = database.getCollection(resource);
         if (!collection && type !== 'create') {
             const error = new UndefinedResourceError(
@@ -249,7 +268,7 @@ export default (data, loggingEnabled = false, delay?: Delay): DataProvider => {
         return response;
     };
 
-    return {
+    const dataProvider: DataProvider = {
         getList: (resource, params) => handle('getList', resource, params),
         getOne: (resource, params) => handle('getOne', resource, params),
         getMany: (resource, params) => handle('getMany', resource, params),
@@ -263,6 +282,8 @@ export default (data, loggingEnabled = false, delay?: Delay): DataProvider => {
         deleteMany: (resource, params) =>
             handle('deleteMany', resource, params),
     };
+
+    return dataProvider;
 };
 
 function getEmbedParam(embed: string[], prefetch: string[]) {
@@ -290,21 +311,31 @@ function getEmbedParam(embed: string[], prefetch: string[]) {
  * //   posts: [{ id: 1, title: 'Hello, world' }] }
  * // }
  */
-const getPrefetchedData = (data, prefetchParam?: string[]) => {
+const getPrefetchedData = (
+    data: Record<string, unknown> | Record<string, unknown>[],
+    prefetchParam?: string[]
+) => {
     if (!prefetchParam) return undefined;
-    const prefetched = {};
-    const dataArray = Array.isArray(data) ? data : [data];
+    const prefetched: Record<string, Record<string, unknown>[]> = {};
+    const dataArray: Record<string, unknown>[] = Array.isArray(data)
+        ? data
+        : [data];
     prefetchParam.forEach(name => {
         const resource = name.endsWith('s') ? name : `${name}s`;
         dataArray.forEach(record => {
             if (!prefetched[resource]) {
                 prefetched[resource] = [];
             }
-            if (prefetched[resource].some(r => r.id === record[name].id)) {
+            const relatedRecord = record[name] as Record<string, unknown>;
+            if (
+                prefetched[resource].some(
+                    record => record.id === relatedRecord.id
+                )
+            ) {
                 // do not add the record if it's already there
                 return;
             }
-            prefetched[resource].push(record[name]);
+            prefetched[resource].push(relatedRecord);
         });
     });
 
@@ -325,11 +356,18 @@ const getPrefetchedData = (data, prefetchParam?: string[]) => {
  * @example removePrefetchedData({ id: 123, body: 'Nice post!', post: { id: 1, title: 'Hello, world' } }, 'post')
  * // { id: 123, body: 'Nice post!' }
  */
-const removePrefetchedData = (data, prefetchParam?: string[]) => {
+const removePrefetchedData = <
+    T extends Record<string, unknown> | Record<string, unknown>[],
+>(
+    data: T,
+    prefetchParam?: string[]
+): T => {
     if (!prefetchParam) return data;
-    const dataArray = Array.isArray(data) ? data : [data];
+    const dataArray: Record<string, unknown>[] = Array.isArray(data)
+        ? data
+        : [data as Record<string, unknown>];
     const newDataArray = dataArray.map(record => {
-        const newRecord = {};
+        const newRecord: Record<string, unknown> = {};
         for (const key in record) {
             if (!prefetchParam.includes(key)) {
                 newRecord[key] = record[key];
@@ -337,7 +375,7 @@ const removePrefetchedData = (data, prefetchParam?: string[]) => {
         }
         return newRecord;
     });
-    return Array.isArray(data) ? newDataArray : newDataArray[0];
+    return (Array.isArray(data) ? newDataArray : newDataArray[0]) as T;
 };
 
 /**
